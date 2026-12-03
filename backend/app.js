@@ -1,3 +1,18 @@
+const fs = require("fs");
+const path = require("path");
+const dotenv = require("dotenv");
+
+if (!process.env.MONGO_URI) {
+  for (const envPath of [
+    path.resolve(__dirname, ".env"),
+    path.resolve(__dirname, "../.env"),
+  ]) {
+    if (fs.existsSync(envPath)) {
+      dotenv.config({ path: envPath });
+    }
+  }
+}
+
 const express = require("express");
 const cors = require("cors");
 const connectDB = require("./config/db");

@@ -1,30 +1,41 @@
 const User = require("../models/User");
+const sendEmail = require("../utils/sendEmail");
 
 // Helper function: User create/login hone par JWT token generate karke response bhejna
-const sendTokenResponse = (user, statusCode, res) => {
-  // Model me banaya hua method call kiya
+const sendTokenResponse = (
+  user,
+  statusCode,
+  res,
+  message = "User authenticated successfully",
+) => {
   const token = user.generateAuthToken();
 
-  // User object se password field ensure karke delete kar do taaki response me na jaye
+  // Sensitive fields response se hata do
   const userData = user.toObject();
   delete userData.password;
+  delete userData.otp;
+  delete userData.otpExpiry;
 
   res.status(statusCode).json({
     success: true,
-    message: "User authenticated successfully",
+    message,
     token,
     user: userData,
   });
 };
 
-// @desc    Register a new user (tenant / owner)
+// Helper: 6-digit OTP generator
+const generateOTP = () =>
+  Math.floor(100000 + Math.random() * 900000).toString();
+
+// @desc    Register a new user & send Email OTP
 // @route   POST /api/auth/register
 // @access  Public
 exports.register = async (req, res) => {
   try {
     const { name, email, password, phone, role, preferences } = req.body;
 
-    // 1. Check karo ki user ne saare mandatory fields diye hain ya nahi
+    // 1. Mandatory fields check
     if (!name || !email || !password || !phone) {
       return res.status(400).json({
         success: false,
@@ -32,33 +43,197 @@ exports.register = async (req, res) => {
       });
     }
 
-    // 2. Check karo ki is email se pehle koi user exist karta hai ya nahi
-    const existingUser = await User.findOne({ email: email.toLowerCase().trim() });
-    if (existingUser) {
+    if (password.length < 6) {
       return res.status(400).json({
         success: false,
-        message: "An account with this email already exists",
+        message: "Password must be at least 6 characters long",
       });
     }
 
-    // 3. Naya user create karo
-    // Note: Password hash User.js ke pre('save') hook se automatically ho jayega
-    const user = await User.create({
-      name,
-      email,
-      password,
-      phone,
-      role: role || "tenant", // Default role tenant rahega
-      preferences: preferences || {},
+    const normalizedEmail = email.toLowerCase().trim();
+    const existingUser = await User.findOne({ email: normalizedEmail });
+
+    // 2. Agar verified account pehle se hai toh block karo
+    if (existingUser && existingUser.isVerified) {
+      return res.status(400).json({
+        success: false,
+        message: "An account with this email already exists. Please login.",
+      });
+    }
+
+    const otp = generateOTP();
+    const otpExpiry = new Date(Date.now() + 10 * 60 * 1000); // 10 minutes validity
+
+    if (existingUser && !existingUser.isVerified) {
+      // Unverified user dubara try kar raha hai: details update karke naya OTP bhejo
+      existingUser.name = name;
+      existingUser.password = password; // pre('save') hook hash kar dega
+      existingUser.phone = phone;
+      existingUser.role = role || "tenant";
+      existingUser.preferences = preferences || {};
+      existingUser.otp = otp;
+      existingUser.otpExpiry = otpExpiry;
+      await existingUser.save();
+    } else {
+      // Naya unverified user create karo
+      await User.create({
+        name,
+        email: normalizedEmail,
+        password,
+        phone,
+        role: role || "tenant",
+        preferences: preferences || {},
+        isVerified: false,
+        otp,
+        otpExpiry,
+      });
+    }
+
+    // 3. Nodemailer se OTP email bhejo
+    await sendEmail({
+      to: normalizedEmail,
+      subject: "RentMate - Verify Your Email OTP",
+      html: `
+        <div style="font-family: Arial, sans-serif; padding: 20px; max-width: 500px; margin: auto; border: 1px solid #e5e7eb; border-radius: 8px;">
+          <h2 style="color: #1f2937;">Welcome to RentMate, ${name}! 🏠</h2>
+          <p style="color: #4b5563;">Use the following 6-digit One-Time Password (OTP) to verify your email address:</p>
+          <div style="background: #eff6ff; padding: 14px; text-align: center; border-radius: 6px; margin: 16px 0;">
+            <span style="font-size: 28px; font-weight: bold; letter-spacing: 6px; color: #2563eb;">${otp}</span>
+          </div>
+          <p style="color: #6b7280; font-size: 13px;">This OTP is valid for <b>10 minutes</b>. Do not share it with anyone.</p>
+        </div>
+      `,
     });
 
-    // 4. Token generate karke 201 Created response bhejo
-    sendTokenResponse(user, 201, res);
+    res.status(200).json({
+      success: true,
+      message:
+        "OTP sent to your email. Please verify to activate your account.",
+      email: normalizedEmail,
+    });
   } catch (error) {
     console.error("Register Error:", error);
     res.status(500).json({
       success: false,
       message: error.message || "Server error during registration",
+    });
+  }
+};
+
+// @desc    Verify Email OTP & authenticate user
+// @route   POST /api/auth/verify-otp
+// @access  Public
+exports.verifyOtp = async (req, res) => {
+  try {
+    const { email, otp } = req.body;
+
+    if (!email || !otp) {
+      return res.status(400).json({
+        success: false,
+        message: "Please provide both email and OTP",
+      });
+    }
+
+    // otp aur otpExpiry schema mein select: false hain, isliye +otp +otpExpiry lagana zaroori hai
+    const user = await User.findOne({
+      email: email.toLowerCase().trim(),
+    }).select("+otp +otpExpiry");
+
+    if (!user) {
+      return res.status(404).json({
+        success: false,
+        message: "User not found. Please register first.",
+      });
+    }
+
+    if (user.isVerified) {
+      return res.status(400).json({
+        success: false,
+        message: "Email is already verified. Please login.",
+      });
+    }
+
+    if (!user.otp || user.otp !== otp.toString().trim()) {
+      return res.status(400).json({
+        success: false,
+        message: "Invalid OTP. Please check your email and try again.",
+      });
+    }
+
+    if (!user.otpExpiry || user.otpExpiry.getTime() < Date.now()) {
+      return res.status(400).json({
+        success: false,
+        message: "OTP has expired. Please request a new OTP.",
+      });
+    }
+
+    user.isVerified = true;
+    user.otp = undefined;
+    user.otpExpiry = undefined;
+    await user.save();
+
+    sendTokenResponse(
+      user,
+      201,
+      res,
+      "Email verified & account created successfully",
+    );
+  } catch (error) {
+    console.error("Verify OTP Error:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Server error during OTP verification",
+    });
+  }
+};
+
+// @desc    Resend Email OTP
+// @route   POST /api/auth/resend-otp
+// @access  Public
+exports.resendOtp = async (req, res) => {
+  try {
+    const { email } = req.body;
+    if (!email) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Please provide email" });
+    }
+
+    const normalizedEmail = email.toLowerCase().trim();
+    const user = await User.findOne({ email: normalizedEmail });
+
+    if (!user) {
+      return res
+        .status(404)
+        .json({ success: false, message: "User not found" });
+    }
+
+    if (user.isVerified) {
+      return res
+        .status(400)
+        .json({ success: false, message: "Email is already verified" });
+    }
+
+    const otp = generateOTP();
+    user.otp = otp;
+    user.otpExpiry = new Date(Date.now() + 10 * 60 * 1000);
+    await user.save();
+
+    await sendEmail({
+      to: normalizedEmail,
+      subject: "RentMate - New Verification OTP",
+      html: `<p>Hi ${user.name}, your new RentMate verification OTP is: <b>${otp}</b> (valid for 10 minutes).</p>`,
+    });
+
+    res.status(200).json({
+      success: true,
+      message: "New OTP sent to your email",
+    });
+  } catch (error) {
+    console.error("Resend OTP Error:", error);
+    res.status(500).json({
+      success: false,
+      message: error.message || "Failed to resend OTP",
     });
   }
 };
@@ -78,8 +253,10 @@ exports.login = async (req, res) => {
       });
     }
 
-    // 2. User ko find karo (password select: false hai schema mein, isliye +password lagana zaroori hai)
-    const user = await User.findOne({ email: email.toLowerCase().trim() }).select("+password");
+    // 2. User ko find karo (+password zaroori hai)
+    const user = await User.findOne({
+      email: email.toLowerCase().trim(),
+    }).select("+password");
     if (!user) {
       return res.status(401).json({
         success: false,
@@ -96,7 +273,17 @@ exports.login = async (req, res) => {
       });
     }
 
-    // 4. Token generate karke 200 OK response bhejo
+    // 4. Email verified hai ya nahi check karo
+    if (!user.isVerified) {
+      return res.status(403).json({
+        success: false,
+        message: "Please verify your email OTP before logging in.",
+        requiresVerification: true,
+        email: user.email,
+      });
+    }
+
+    // 5. Token generate karke 200 OK response bhejo
     sendTokenResponse(user, 200, res);
   } catch (error) {
     console.error("Login Error:", error);
@@ -112,11 +299,15 @@ exports.login = async (req, res) => {
 // @access  Private
 exports.getMe = async (req, res) => {
   try {
-    const user = req.user || (await User.findById(req.user?._id || req.user?.id).select("-password"));
+    const user =
+      req.user ||
+      (await User.findById(req.user?._id || req.user?.id).select("-password"));
     res.status(200).json({
       success: true,
       user,
-      tokenSnippet: req.token ? `${req.token.substring(0, 15)}...${req.token.substring(req.token.length - 10)}` : undefined,
+      tokenSnippet: req.token
+        ? `${req.token.substring(0, 15)}...${req.token.substring(req.token.length - 10)}`
+        : undefined,
     });
   } catch (error) {
     console.error("GetMe Error:", error);
@@ -126,4 +317,3 @@ exports.getMe = async (req, res) => {
     });
   }
 };
-

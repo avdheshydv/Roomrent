@@ -50,6 +50,14 @@ const userSchema = new mongoose.Schema(
       type: Boolean,
       default: false,
     },
+    otp: {
+      type: String,
+      select: false,
+    },
+    otpExpiry: {
+      type: Date,
+      select: false,
+    },
     preferences: {
       budgetMax: {
         type: Number,
@@ -76,11 +84,9 @@ const userSchema = new mongoose.Schema(
   },
 );
 
-
-// Modern Mongoose async pre-save hook (bina 'next' parameter ke)
-userSchema.pre('save', async function () {
-  // Agar password modify nahi hua toh seedha return ho jao
-  if (!this.isModified('password')) {
+// 1. Modern Mongoose async pre-save hook (bina 'next' parameter ke)
+userSchema.pre("save", async function () {
+  if (!this.isModified("password")) {
     return;
   }
 
@@ -91,20 +97,17 @@ userSchema.pre('save', async function () {
 // 2. Compare password method
 userSchema.methods.comparePassword = async function (enteredPassword) {
   if (!this.password) return false;
-  // Agar password bcrypt hash hai ($2a$ ya $2b$)
-  if (this.password.startsWith('$2a$') || this.password.startsWith('$2b$')) {
+  if (this.password.startsWith("$2a$") || this.password.startsWith("$2b$")) {
     return await bcrypt.compare(enteredPassword, this.password);
   }
-  // Fallback: Agar database me plain text password ho
   return enteredPassword === this.password;
 };
 
-// 3. JWT Token generation method (Ye line dhyan se dekho)
+// 3. JWT Token generation method
 userSchema.methods.generateAuthToken = function () {
   return jwt.sign({ id: this._id, role: this.role }, process.env.JWT_SECRET, {
     expiresIn: process.env.JWT_EXPIRE || "7d",
   });
 };
 
-// 4. SABSE LAST MEIN MODEL COMPILE HOGA
 module.exports = mongoose.model("User", userSchema);
