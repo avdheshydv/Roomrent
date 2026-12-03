@@ -43,6 +43,14 @@ const roomSchema = new mongoose.Schema(
         type: String,
         trim: true,
       },
+      lat: {
+        type: Number,
+        default: 23.2599,
+      },
+      lng: {
+        type: Number,
+        default: 77.4126,
+      },
     },
     amenities: {
       type: [String],
