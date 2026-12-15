@@ -9,16 +9,35 @@ const createRoom = async (req, res, next) => {
 
     // 2. Agar form-data mein location JSON string banke aayi hai toh parse karo
     let location = req.body.location;
-    if (typeof location === 'string') {
-      location = JSON.parse(location);
+    if (typeof location === "string") {
+      try {
+        location = JSON.parse(location);
+      } catch {
+        return res.status(400).json({
+          success: false,
+          message: "Invalid JSON format for location",
+        });
+      }
     }
 
     // 3. Comma-separated amenities ko clean array banao (["Wifi", "parking", "balcony"])
     let amenities = req.body.amenities;
-    if (typeof amenities === 'string') {
-      amenities = amenities.startsWith('[')
-        ? JSON.parse(amenities)
-        : amenities.split(',').map((item) => item.trim());
+    if (typeof amenities === "string") {
+      if (amenities.trim().startsWith("[")) {
+        try {
+          amenities = JSON.parse(amenities);
+        } catch {
+          return res.status(400).json({
+            success: false,
+            message: "Invalid JSON format for amenities",
+          });
+        }
+      } else {
+        amenities = amenities
+          .split(",")
+          .map((item) => item.trim())
+          .filter(Boolean);
+      }
     }
 
     const room = await Room.create({
@@ -51,8 +70,11 @@ const getAllRooms = async (req, res) => {
     // Filter object dynamically build karo
     let query = { isAvailable: true };
 
-    if (city) {
-      query["location.city"] = city.toLowerCase();
+    if (city && city.trim()) {
+      const escapedCity = city
+        .trim()
+        .replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      query["location.city"] = { $regex: escapedCity, $options: "i" };
     }
 
     if (roomType) {
@@ -144,7 +166,7 @@ const updateRoom = async (req, res) => {
     }
 
     room = await Room.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,
+      returnDocument: "after",
       runValidators: true,
     }).populate("owner", "name phone email role");
 
