@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { ArrowLeft, ImagePlus, Loader2, PlusCircle } from 'lucide-react'
 import { useAuth } from '@/components/auth-provider'
+import { RoomMap } from '@/components/room-map'
 import { Button } from '@/components/ui/button'
 import { createRoom } from '@/lib/api'
 import type { RoomType } from '@/lib/types'
@@ -34,6 +35,8 @@ export default function NewRoomPage() {
   const [address, setAddress] = useState('')
   const [city, setCity] = useState('')
   const [pincode, setPincode] = useState('')
+  const [lat, setLat] = useState<number>(23.2599)
+  const [lng, setLng] = useState<number>(77.4126)
   const [selectedAmenities, setSelectedAmenities] = useState<string[]>(['WiFi'])
   const [customAmenity, setCustomAmenity] = useState('')
   const [files, setFiles] = useState<File[]>([])
@@ -80,6 +83,8 @@ export default function NewRoomPage() {
           address,
           city,
           pincode,
+          lat,
+          lng,
         }),
       )
       formData.append('amenities', JSON.stringify(selectedAmenities))
@@ -241,6 +246,23 @@ export default function NewRoomPage() {
               value={pincode}
               onChange={(e) => setPincode(e.target.value)}
               className="h-10 w-full rounded-lg border border-input bg-background px-3 text-sm outline-none focus:border-ring"
+            />
+          </div>
+
+          <div>
+            <label className="mb-1.5 block text-sm font-medium">
+              Pin Exact Location on Map
+            </label>
+            <RoomMap
+              lat={lat}
+              lng={lng}
+              title={title || 'New Room Location'}
+              address={[address, city].filter(Boolean).join(', ')}
+              editable
+              onLocationChange={(newLat: number, newLng: number) => {
+                setLat(newLat)
+                setLng(newLng)
+              }}
             />
           </div>
 

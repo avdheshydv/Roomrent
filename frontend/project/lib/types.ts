@@ -33,6 +33,8 @@ export interface RoomLocation {
   address: string
   city: string
   pincode?: string
+  lat?: number
+  lng?: number
 }
 
 export interface Room {

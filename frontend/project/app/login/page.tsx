@@ -5,7 +5,10 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Loader2, LogIn } from 'lucide-react'
 import { useAuth } from '@/components/auth-provider'
+import { OtpVerificationForm } from '@/components/otp-verification-form'
 import { Button } from '@/components/ui/button'
+import { ApiError } from '@/lib/api'
+import type { User } from '@/lib/types'
 
 export default function LoginPage() {
   const { login } = useAuth()
@@ -14,6 +17,16 @@ export default function LoginPage() {
   const [password, setPassword] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [unverifiedEmail, setUnverifiedEmail] = useState<string | null>(null)
+  const [otpMessage, setOtpMessage] = useState<string | null>(null)
+
+  const handleSuccessRedirect = (loggedInUser: User) => {
+    if (loggedInUser.role === 'owner') {
+      router.push('/dashboard')
+    } else {
+      router.push('/')
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -21,13 +34,14 @@ export default function LoginPage() {
     setSubmitting(true)
     try {
       const loggedInUser = await login(email, password)
-      if (loggedInUser.role === 'owner') {
-        router.push('/dashboard')
-      } else {
-        router.push('/')
-      }
+      handleSuccessRedirect(loggedInUser)
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Login failed')
+      if (err instanceof ApiError && err.requiresVerification) {
+        setUnverifiedEmail(err.email || email.trim().toLowerCase())
+        setOtpMessage(err.message)
+      } else {
+        setError(err instanceof Error ? err.message : 'Login failed')
+      }
     } finally {
       setSubmitting(false)
     }
@@ -36,15 +50,28 @@ export default function LoginPage() {
   return (
     <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-md items-center px-4 py-12">
       <div className="w-full rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
-        <div className="space-y-1.5 text-center">
-          <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <LogIn className="size-5" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight">Welcome back</h1>
-          <p className="text-sm text-muted-foreground">
-            Sign in to your RoomRent account
-          </p>
-        </div>
+        {unverifiedEmail ? (
+          <OtpVerificationForm
+            email={unverifiedEmail}
+            initialMessage={otpMessage}
+            onSuccess={handleSuccessRedirect}
+            onBack={() => {
+              setUnverifiedEmail(null)
+              setOtpMessage(null)
+            }}
+            backLabel="Back to sign in"
+          />
+        ) : (
+          <>
+            <div className="space-y-1.5 text-center">
+              <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <LogIn className="size-5" />
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight">Welcome back</h1>
+              <p className="text-sm text-muted-foreground">
+                Sign in to your RoomRent account
+              </p>
+            </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           {error && (
@@ -95,6 +122,8 @@ export default function LoginPage() {
             Create one
           </Link>
         </p>
+          </>
+        )}
       </div>
     </div>
   )

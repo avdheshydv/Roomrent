@@ -12,7 +12,10 @@ import {
   getStoredToken,
   loginUser,
   registerUser,
+  resendOtpUser,
   setStoredToken,
+  verifyOtpUser,
+  type RegisterResponse,
 } from '@/lib/api'
 import type { User, UserPreferences, UserRole } from '@/lib/types'
 
@@ -30,7 +33,9 @@ interface AuthContextValue {
   token: string | null
   loading: boolean
   login: (email: string, password: string) => Promise<User>
-  register: (input: RegisterInput) => Promise<User>
+  register: (input: RegisterInput) => Promise<RegisterResponse>
+  verifyOtp: (email: string, otp: string) => Promise<User>
+  resendOtp: (email: string) => Promise<{ success: boolean; message: string }>
   logout: () => void
   refreshUser: () => Promise<void>
 }
@@ -77,11 +82,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, [])
 
   const register = useCallback(async (input: RegisterInput) => {
-    const res = await registerUser(input)
+    return registerUser(input)
+  }, [])
+
+  const verifyOtp = useCallback(async (email: string, otp: string) => {
+    const res = await verifyOtpUser({ email, otp })
     setStoredToken(res.token)
     setToken(res.token)
     setUser(res.user)
     return res.user
+  }, [])
+
+  const resendOtp = useCallback(async (email: string) => {
+    return resendOtpUser({ email })
   }, [])
 
   const logout = useCallback(() => {
@@ -92,7 +105,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   return (
     <AuthContext.Provider
-      value={{ user, token, loading, login, register, logout, refreshUser }}
+      value={{
+        user,
+        token,
+        loading,
+        login,
+        register,
+        verifyOtp,
+        resendOtp,
+        logout,
+        refreshUser,
+      }}
     >
       {children}
     </AuthContext.Provider>

@@ -28,10 +28,18 @@ export function setStoredToken(token: string | null) {
 
 export class ApiError extends Error {
   status: number
-  constructor(message: string, status: number) {
+  requiresVerification?: boolean
+  email?: string
+  constructor(
+    message: string,
+    status: number,
+    extra?: { requiresVerification?: boolean; email?: string },
+  ) {
     super(message)
     this.name = 'ApiError'
     this.status = status
+    this.requiresVerification = extra?.requiresVerification
+    this.email = extra?.email
   }
 }
 
@@ -64,6 +72,10 @@ async function apiRequest<T>(
     throw new ApiError(
       data?.message || `Request failed (${res.status})`,
       res.status,
+      {
+        requiresVerification: Boolean(data?.requiresVerification),
+        email: typeof data?.email === 'string' ? data.email : undefined,
+      },
     )
   }
 
@@ -77,6 +89,12 @@ export interface AuthResponse {
   user: User
 }
 
+export interface RegisterResponse {
+  success: boolean
+  message: string
+  email: string
+}
+
 export async function registerUser(payload: {
   name: string
   email: string
@@ -84,8 +102,27 @@ export async function registerUser(payload: {
   phone: string
   role: UserRole
   preferences?: UserPreferences
+}): Promise<RegisterResponse> {
+  return apiRequest<RegisterResponse>('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function verifyOtpUser(payload: {
+  email: string
+  otp: string
 }): Promise<AuthResponse> {
-  return apiRequest<AuthResponse>('/api/auth/register', {
+  return apiRequest<AuthResponse>('/api/auth/verify-otp', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export async function resendOtpUser(payload: {
+  email: string
+}): Promise<{ success: boolean; message: string }> {
+  return apiRequest<{ success: boolean; message: string }>('/api/auth/resend-otp', {
     method: 'POST',
     body: JSON.stringify(payload),
   })
@@ -161,7 +198,13 @@ export async function updateRoom(
     rent: number
     securityDeposit: number
     roomType: string
-    location: { address: string; city: string; pincode?: string }
+    location: {
+      address: string
+      city: string
+      pincode?: string
+      lat?: number
+      lng?: number
+    }
     amenities: string[]
     isAvailable: boolean
   }>,

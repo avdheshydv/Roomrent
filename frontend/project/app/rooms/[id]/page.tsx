@@ -18,6 +18,7 @@ import {
   User,
 } from 'lucide-react'
 import { useAuth } from '@/components/auth-provider'
+import { RoomMap } from '@/components/room-map'
 import { Button } from '@/components/ui/button'
 import { createBooking, fetchRoomById } from '@/lib/api'
 import type { Room } from '@/lib/types'
@@ -208,6 +209,20 @@ export default function RoomDetailPage() {
                 </div>
               </div>
             )}
+
+            <div className="border-t border-border pt-4">
+              <h2 className="mb-3 text-sm font-semibold tracking-wide text-muted-foreground uppercase">
+                Location on Map
+              </h2>
+              <RoomMap
+                lat={room.location?.lat ?? 23.2599}
+                lng={room.location?.lng ?? 77.4126}
+                title={room.title}
+                address={[room.location?.address, room.location?.city]
+                  .filter(Boolean)
+                  .join(', ')}
+              />
+            </div>
           </div>
         </div>
 

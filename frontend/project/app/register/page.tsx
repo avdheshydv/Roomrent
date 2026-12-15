@@ -5,8 +5,9 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { Building2, Loader2, UserCheck, UserPlus } from 'lucide-react'
 import { useAuth } from '@/components/auth-provider'
+import { OtpVerificationForm } from '@/components/otp-verification-form'
 import { Button } from '@/components/ui/button'
-import type { UserRole } from '@/lib/types'
+import type { User, UserRole } from '@/lib/types'
 
 export default function RegisterPage() {
   const { register } = useAuth()
@@ -26,13 +27,23 @@ export default function RegisterPage() {
 
   const [error, setError] = useState<string | null>(null)
   const [submitting, setSubmitting] = useState(false)
+  const [pendingEmail, setPendingEmail] = useState<string | null>(null)
+  const [otpMessage, setOtpMessage] = useState<string | null>(null)
+
+  const handleVerified = (verifiedUser: User) => {
+    if (verifiedUser.role === 'owner') {
+      router.push('/dashboard')
+    } else {
+      router.push('/')
+    }
+  }
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
     setError(null)
     setSubmitting(true)
     try {
-      const created = await register({
+      const res = await register({
         name,
         email,
         password,
@@ -49,11 +60,8 @@ export default function RegisterPage() {
             : undefined,
       })
 
-      if (created.role === 'owner') {
-        router.push('/dashboard')
-      } else {
-        router.push('/')
-      }
+      setPendingEmail(res.email || email.trim().toLowerCase())
+      setOtpMessage(res.message)
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Registration failed')
     } finally {
@@ -64,15 +72,28 @@ export default function RegisterPage() {
   return (
     <div className="mx-auto flex min-h-[calc(100vh-4rem)] max-w-lg items-center px-4 py-10">
       <div className="w-full rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
-        <div className="space-y-1.5 text-center">
-          <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <UserPlus className="size-5" />
-          </div>
-          <h1 className="text-2xl font-bold tracking-tight">Create an account</h1>
-          <p className="text-sm text-muted-foreground">
-            Join as a tenant looking for rooms or an owner listing properties
-          </p>
-        </div>
+        {pendingEmail ? (
+          <OtpVerificationForm
+            email={pendingEmail}
+            initialMessage={otpMessage}
+            onSuccess={handleVerified}
+            onBack={() => {
+              setPendingEmail(null)
+              setOtpMessage(null)
+            }}
+            backLabel="Edit registration details"
+          />
+        ) : (
+          <>
+            <div className="space-y-1.5 text-center">
+              <div className="mx-auto flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary">
+                <UserPlus className="size-5" />
+              </div>
+              <h1 className="text-2xl font-bold tracking-tight">Create an account</h1>
+              <p className="text-sm text-muted-foreground">
+                Join as a tenant looking for rooms or an owner listing properties
+              </p>
+            </div>
 
         <form onSubmit={handleSubmit} className="mt-6 space-y-4">
           {error && (
@@ -247,6 +268,8 @@ export default function RegisterPage() {
             Sign in
           </Link>
         </p>
+          </>
+        )}
       </div>
     </div>
   )
